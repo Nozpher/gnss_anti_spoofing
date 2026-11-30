@@ -19,7 +19,8 @@ import random
 from collections import deque
 from typing import Deque, Optional, Tuple
 
-from .models import EncoderData, GNSSData, OpticalData
+from .field_model import FieldEnvironment
+from .models import EncoderData, FieldMeasurement, GNSSData, OpticalData
 
 # Начальная точка — центр Москвы (для наглядности координат в выводе)
 ORIGIN_LAT: float = 55.7558
@@ -68,8 +69,20 @@ class Simulator:
     В фазе атаки ГНСС-координаты подменяются фиктивными.
     """
 
-    def __init__(self, seed: int = 42) -> None:
+    def __init__(
+        self,
+        seed: int = 42,
+        field_env: Optional[FieldEnvironment] = None,
+        spoof_start: int = PHASE_NORMAL_END,
+        spoof_end: int = PHASE_SPOOF_END,
+    ) -> None:
         random.seed(seed)  # фиксируем случайность для воспроизводимости
+
+        # Модель полей территории (нужна только для датчиков поля)
+        self.field_env = field_env
+        # Окно атаки [spoof_start, spoof_end) — можно менять на ходу
+        self.spoof_start = spoof_start
+        self.spoof_end = spoof_end
 
         # Истинное положение робота в локальных метрах
         self._x: float = 0.0
@@ -87,6 +100,40 @@ class Simulator:
     def true_xy(self) -> Tuple[float, float]:
         """Истинное положение робота в метрах (для отладки)."""
         return self._x, self._y
+
+    @property
+    def true_heading(self) -> float:
+        """Истинный курс робота, рад (для отладки и оценки точности)."""
+        return self._heading
+
+    def drive(self, step: int, cmd_left: float, cmd_right: float) -> Tuple[GNSSData, EncoderData]:
+        """
+        Шаг с управлением: колёса проходят заданные расстояния (м за шаг).
+
+        Модель движения совпадает с фильтром: сначала поворот на (R − L)/база,
+        затем перемещение на (R + L)/2 по новому курсу.
+        Энкодеры измеряют реальный путь колёс с относительным шумом.
+        """
+        self._heading += (cmd_right - cmd_left) / WHEEL_BASE
+        dist = (cmd_left + cmd_right) / 2.0
+        self._x += dist * math.cos(self._heading)
+        self._y += dist * math.sin(self._heading)
+
+        encoder = EncoderData(
+            timestamp=float(step),
+            left_wheel_dist=cmd_left * (1.0 + _gauss(ENCODER_NOISE_FRAC)),
+            right_wheel_dist=cmd_right * (1.0 + _gauss(ENCODER_NOISE_FRAC)),
+        )
+        return self._build_gnss(step), encoder
+
+    def read_field(self, step: int) -> FieldMeasurement:
+        """Показания магнитометра, датчика 50 Гц и радиоприёмника в текущей точке."""
+        if self.field_env is None:
+            raise RuntimeError("Симулятор создан без модели поля (field_env=None)")
+        bx, by, bz, em, rssi = self.field_env.sense(self._x, self._y, self._heading, random)
+        return FieldMeasurement(
+            timestamp=float(step), mag_x=bx, mag_y=by, mag_z=bz, em_50hz=em, rf_rssi=rssi,
+        )
 
     def step(self, step: int) -> Tuple[GNSSData, EncoderData]:
         """
@@ -115,7 +162,7 @@ class Simulator:
         Формирует ГНСС-измерение.
         В фазе атаки возвращает поддельные координаты вместо реальных.
         """
-        if PHASE_NORMAL_END <= step < PHASE_SPOOF_END:
+        if self.spoof_start <= step < self.spoof_end:
             # Атака активна: фиксируем якорь при первом атакующем шаге
             if self._spoof_x is None:
                 self._spoof_x = self._x + SPOOF_OFFSET_E_M

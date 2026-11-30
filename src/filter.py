@@ -62,9 +62,21 @@ class SpoofingFilter:
     ---------
     origin_lat, origin_lon : начальная точка для плоскостной проекции
     heading0               : начальный курс робота в радианах (0 = на восток)
+    realign_below          : DR выравнивается по ГНСС, пока уверенность не выше этого
+                             значения. По умолчанию 0.0 — только при нулевой уверенности
+                             (исходное поведение). Для манёвренного робота (повороты,
+                             объезд территории) разумно SPOOF_CLEAR_THRESHOLD: одиночный
+                             выброс ГНСС тогда не отрывает DR от ГНСС навсегда.
     """
 
-    def __init__(self, origin_lat: float, origin_lon: float, heading0: float = 0.0) -> None:
+    def __init__(
+        self,
+        origin_lat: float,
+        origin_lon: float,
+        heading0: float = 0.0,
+        realign_below: float = 0.0,
+    ) -> None:
+        self._realign_below = realign_below
         self._lat0 = origin_lat
         self._lon0 = origin_lon
 
@@ -120,7 +132,7 @@ class SpoofingFilter:
         # Шаг 4: когда всё чисто и уверенность нулевая — выравниваем DR по ГНСС,
         # чтобы не накапливать дрейф в нормальном режиме.
         # Во время атаки divergence большой, поэтому этот блок не сработает.
-        if divergence < DIVERGENCE_THRESHOLD_M and self._confidence == 0.0:
+        if divergence < DIVERGENCE_THRESHOLD_M and self._confidence <= self._realign_below:
             self._x = gnss_x
             self._y = gnss_y
 

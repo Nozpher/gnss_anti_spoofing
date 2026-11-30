@@ -4,7 +4,7 @@
        чтобы не передавать голые числа и не путаться в порядке аргументов.
 """
 
-from typing import Literal
+from typing import List, Literal
 
 from pydantic import BaseModel, Field
 
@@ -52,3 +52,28 @@ class SystemOutput(BaseModel):
     corrected_lon: float          # скорректированная долгота
     spoofing_confidence: float = Field(ge=0.0, le=1.0)  # 0 — всё чисто, 1 — точно атака
     status: SpoofingStatus
+
+
+class FieldMeasurement(BaseModel):
+    """
+    Показания датчиков поля за один шаг.
+
+    Магнитометр жёстко закреплён на корпусе, поэтому вектор дан
+    в связанной системе координат робота: X — вперёд, Y — влево, Z — вниз.
+    """
+
+    timestamp: float
+    mag_x: float            # магнитная индукция вдоль оси «вперёд», мкТл
+    mag_y: float            # магнитная индукция вдоль оси «влево», мкТл
+    mag_z: float            # вертикальная составляющая (вниз), мкТл
+    em_50hz: float          # амплитуда переменного поля 50 Гц от кабелей, мкТл
+    rf_rssi: List[float]    # уровни сигналов радиомаяков, дБм (по одному на маяк)
+
+
+class FieldFix(BaseModel):
+    """Результат привязки к карте поля (map matching)."""
+
+    x: float                # восток, м от origin
+    y: float                # север, м от origin
+    score: float            # средняя нормированная невязка (≈1 — идеальное совпадение)
+    coverage: float = Field(ge=0.0, le=1.0)  # доля точек окна, попавших в известную область карты

@@ -22,3 +22,13 @@ env/
 
 # Логи
 *.log
+
+# Отчёты, статьи и их генераторы (не публикуются до выхода статей)
+*.docx
+*.pdf
+Статьи/
+report_data.json
+collect_data.py
+generate_report.py
+generate_code_report.py
+generate_field_test_report.py
