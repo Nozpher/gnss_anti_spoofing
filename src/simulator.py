@@ -1,19 +1,3 @@
-"""
-Что это: генератор тестовых данных — заменяет реальный робот и реальные датчики.
-Зачем: нужно проверить фильтр на известном сценарии атаки, не выходя на улицу.
-       Симулятор двигает виртуального робота, генерирует показания ГНСС и энкодеров,
-       а в нужный момент подменяет ГНСС-координаты, изображая спуфинг.
-
-Сценарий:
-  шаги   0–29   — нормальная работа, ГНСС совпадает с реальным положением
-  шаги  30–179  — атака: ГНСС "прыгает" на фиктивный якорь и замирает
-  шаги 180+     — атака закончилась, ГНСС вернулся к реальным координатам
-
-Геометрия: всё считается в локальных метрах (ось X — восток, Y — север)
-           относительно начальной точки ORIGIN. В ГНСС-формат переводится
-           через плоскостное приближение (flat-earth).
-"""
-
 import math
 import random
 from collections import deque
@@ -31,19 +15,19 @@ LAT_M_PER_DEG: float = 111_320.0
 LON_M_PER_DEG: float = 111_320.0 * math.cos(math.radians(ORIGIN_LAT))
 
 # Границы фаз симуляции (в шагах, 1 шаг = 1 секунда)
-PHASE_NORMAL_END: int    = 30    # с этого шага начинается атака
-PHASE_SPOOF_END: int     = 180   # с этого шага атака заканчивается
-OPTICAL_DELAY_STEPS: int = 60    # задержка оптической системы
+PHASE_NORMAL_END: int = 30  # с этого шага начинается атака
+PHASE_SPOOF_END: int = 180  # с этого шага атака заканчивается
+OPTICAL_DELAY_STEPS: int = 60  # задержка оптической системы
 
 # Параметры робота
-VEHICLE_SPEED: float = 0.8   # скорость, м/с
-WHEEL_BASE: float    = 0.5   # расстояние между колёсами, м
-HEADING0: float      = 0.0   # начальный курс (0 = на восток)
+VEHICLE_SPEED: float = 0.8  # скорость, м/с
+WHEEL_BASE: float = 0.5  # расстояние между колёсами, м
+HEADING0: float = 0.0  # начальный курс (0 = на восток)
 
 # Шумы датчиков
-GNSS_NOISE_M: float       = 1.5    # погрешность ГНСС, м (1-сигма)
+GNSS_NOISE_M: float = 1.5  # погрешность ГНСС, м (1-сигма)
 ENCODER_NOISE_FRAC: float = 0.005  # относительный шум энкодера на шаг
-OPTICAL_ACCURACY_M: float = 2.0    # погрешность оптической системы, м
+OPTICAL_ACCURACY_M: float = 2.0  # погрешность оптической системы, м
 
 # Смещение поддельного якоря от истинного положения в начале атаки
 SPOOF_OFFSET_N_M: float = 60.0  # метров на север
@@ -106,7 +90,9 @@ class Simulator:
         """Истинный курс робота, рад (для отладки и оценки точности)."""
         return self._heading
 
-    def drive(self, step: int, cmd_left: float, cmd_right: float) -> Tuple[GNSSData, EncoderData]:
+    def drive(
+        self, step: int, cmd_left: float, cmd_right: float
+    ) -> Tuple[GNSSData, EncoderData]:
         """
         Шаг с управлением: колёса проходят заданные расстояния (м за шаг).
 
@@ -130,9 +116,16 @@ class Simulator:
         """Показания магнитометра, датчика 50 Гц и радиоприёмника в текущей точке."""
         if self.field_env is None:
             raise RuntimeError("Симулятор создан без модели поля (field_env=None)")
-        bx, by, bz, em, rssi = self.field_env.sense(self._x, self._y, self._heading, random)
+        bx, by, bz, em, rssi = self.field_env.sense(
+            self._x, self._y, self._heading, random
+        )
         return FieldMeasurement(
-            timestamp=float(step), mag_x=bx, mag_y=by, mag_z=bz, em_50hz=em, rf_rssi=rssi,
+            timestamp=float(step),
+            mag_x=bx,
+            mag_y=by,
+            mag_z=bz,
+            em_50hz=em,
+            rf_rssi=rssi,
         )
 
     def step(self, step: int) -> Tuple[GNSSData, EncoderData]:
@@ -170,14 +163,14 @@ class Simulator:
             # ГНСС "торчит" вблизи якоря, скорость около нуля
             gnss_x = self._spoof_x + _gauss(GNSS_NOISE_M)
             gnss_y = self._spoof_y + _gauss(GNSS_NOISE_M)
-            speed  = abs(_gauss(0.05))
+            speed = abs(_gauss(0.05))
         else:
             # Нормальная работа: сбрасываем якорь и выдаём реальные координаты с шумом
             self._spoof_x = None
             self._spoof_y = None
             gnss_x = self._x + _gauss(GNSS_NOISE_M)
             gnss_y = self._y + _gauss(GNSS_NOISE_M)
-            speed  = VEHICLE_SPEED + _gauss(0.05)
+            speed = VEHICLE_SPEED + _gauss(0.05)
 
         lat, lon = _xy_to_latlon(gnss_x, gnss_y)
         return GNSSData(timestamp=float(step), lat=lat, lon=lon, speed=speed)
@@ -203,6 +196,9 @@ class Simulator:
             opt_y = snap_y + _gauss(OPTICAL_ACCURACY_M)
             lat, lon = _xy_to_latlon(opt_x, opt_y)
             return OpticalData(
-                timestamp=float(step), lat=lat, lon=lon, accuracy=OPTICAL_ACCURACY_M,
+                timestamp=float(step),
+                lat=lat,
+                lon=lon,
+                accuracy=OPTICAL_ACCURACY_M,
             )
         return None
